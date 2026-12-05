@@ -206,7 +206,32 @@
               placeholder="API Key（保存在本机设置文件）"
             /><button onclick="models()">获取模型</button
             ><select id="model"></select
-            ><textarea
+            ><div class="ai-row">
+              <select id="aiScope" title="选择 AI 整理范围">
+                <option value="incremental">增量模式：仅未分类 / 待整理（保留已有分类）</option>
+                <option value="selected">仅已勾选游戏（强制重分）</option>
+                <option value="visible">当前列表筛选结果</option>
+                <option value="all">全库重新分类</option>
+              </select>
+              <select id="aiBatchSize" title="每批处理数量">
+                <option value="25">每批 25 款</option>
+                <option value="30" selected>每批 30 款</option>
+                <option value="40">每批 40 款</option>
+                <option value="80">每批 80 款</option>
+              </select>
+            </div>
+            <label class="ai-opt">
+              <input id="aiEnrich" type="checkbox" checked />
+              <span>自动补全 Steam 元数据与标签（steamcmd.net）</span>
+            </label>
+            <div id="aiCheckpointBar" class="ai-checkpoint hidden">
+              <span id="aiCheckpointText" class="subtle"></span>
+              <div class="toolbar">
+                <button type="button" onclick="resumeSuggest()">继续上次进度</button>
+                <button type="button" class="secondary" onclick="clearAICheckpoint()">清除进度</button>
+              </div>
+            </div>
+            <textarea
               id="prompt"
               class="ai-prompt"
               placeholder="请填写自己的分类规则。例如：知名大作按系列归类，精品独立游戏单独收藏，其余按玩法分类。此处参考仅供修改。"

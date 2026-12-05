@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
-"""把 work/importer-v2 编译成「单文件双击运行」的桌面程序。
+"""把 work/importer-v2 编译成「单文件双击运行」的桌面程序（Rust + tao/wry）。
 
 产物形态：
   Windows  SteamCollectionImporter.exe          —— 一个文件，没有 Resources 目录
   macOS    SteamCollectionImporter.app/Contents/MacOS/SteamCollectionImporter
                                                —— .app 里只有这一个可执行文件
-
-和旧流程的区别：以前是「外壳 exe + Resources 里的 core exe」，靠解析 core 打印的
-`GUI: http://127.0.0.1:PORT/` 再做反向代理，程序必然是双文件双进程。现在桌面入口
-（-tags desktop）与核心同包，窗口直接调用内存里的 handler，没有任何本地端口。
 """
 
 import argparse
 import os
+import platform as py_platform
 import plistlib
 import shutil
 import subprocess
@@ -21,8 +18,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "work/importer-v2"
+CRATE_BIN = "steam-collection-importer"
 APP_NAME = "SteamCollectionImporter"
 BUNDLE_ID = "cn.alexzhong.steam-collection-organizer"
+
+TARGET_MAP = {
+    "windows/amd64": "x86_64-pc-windows-msvc",
+    "windows/arm64": "aarch64-pc-windows-msvc",
+    "darwin/arm64": "aarch64-apple-darwin",
+    "darwin/amd64": "x86_64-apple-darwin",
+    "linux/amd64": "x86_64-unknown-linux-gnu",
+}
 
 INFO_PLIST = {
     "CFBundleExecutable": APP_NAME,
@@ -37,6 +43,24 @@ INFO_PLIST = {
 }
 
 
+def find_cargo() -> str:
+    found = shutil.which("cargo")
+    if found:
+        return found
+    suffix = ".exe" if os.name == "nt" else ""
+    fallback = Path.home() / ".cargo" / "bin" / f"cargo{suffix}"
+    if fallback.is_file():
+        return str(fallback)
+    raise SystemExit("未找到 cargo，请先安装 Rust 工具链")
+
+
+def host_platform() -> str:
+    sys_name = py_platform.system().lower()
+    mach = py_platform.machine().lower()
+    arch = "arm64" if mach in ("arm64", "aarch64") else "amd64"
+    return f"{sys_name}/{arch}"
+
+
 def run(cmd, **kwargs):
     printable = " ".join(str(c) for c in cmd)
     print("+", printable, flush=True)
@@ -49,48 +73,44 @@ def build(args) -> int:
     except ValueError:
         print(f"--platform 需要 <os>/<arch>，收到 {args.platform!r}", file=sys.stderr)
         return 2
-    if goos not in ("windows", "darwin"):
-        print("只支持 windows 与 darwin", file=sys.stderr)
+    if args.platform not in TARGET_MAP:
+        print("只支持 windows/darwin/linux", file=sys.stderr)
         return 2
 
     version = args.version.lstrip("v")
     outdir = Path(args.out).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
 
+    cargo = find_cargo()
     env = dict(os.environ)
-    # WKWebView 通过 cgo 调 objc，macOS 必须开 cgo；Windows 用纯 Go 的 WebView2 绑定，关掉即可。
-    env.update({
-        "GOOS": goos,
-        "GOARCH": goarch,
-        "CGO_ENABLED": "1" if goos == "darwin" else "0",
-        "GOFLAGS": "",
-    })
+    env["PATH"] = str(Path(cargo).parent) + os.pathsep + env.get("PATH", "")
+    env["SCI_VERSION"] = version
     if goos == "darwin":
-        # wails 的 WailsContext.m 在文件对话框里用 UTType 做扩展名过滤，但它的
-        # #cgo LDFLAGS 只写了 Foundation/Cocoa/WebKit，没写 UniformTypeIdentifiers，
-        # 链接期直接 "Undefined symbols: _OBJC_CLASS_$_UTType"。补在这里。
-        #
-        # 同时把最低系统版本钉在 11.0：UTType 是 11.0 才有的 API，而 clang 不指定
-        # -mmacosx-version-min 时默认取构建机版本（runner 上是 14），产出的二进制
-        # 会平白要求 macOS 14。11.0 也是 Apple Silicon 的下限。
-        env["CGO_CFLAGS"] = "-mmacosx-version-min=11.0"
-        env["CGO_LDFLAGS"] = "-mmacosx-version-min=11.0 -framework UniformTypeIdentifiers"
-    ldflags = f"-s -w -X main.version={version}"
-    if goos == "windows":
-        ldflags += " -H=windowsgui"  # 双击不弹黑框
-        binary = outdir / f"{APP_NAME}.exe"
-    else:
-        binary = outdir / APP_NAME
+        env.setdefault("MACOSX_DEPLOYMENT_TARGET", "11.0")
 
-    run([shutil.which("go") or "go", "build",
-         "-tags", "desktop,production", "-trimpath",
-         "-ldflags", ldflags, "-o", binary, "."], cwd=CORE, env=env)
-    if not binary.is_file():
-        print(f"go build 声称成功，但没有生成 {binary}", file=sys.stderr)
+    target_triple = TARGET_MAP[args.platform]
+    use_target_flag = args.platform != host_platform()
+
+    cmd = [cargo, "build", "--release", "--features", "desktop"]
+    if use_target_flag:
+        cmd.extend(["--target", target_triple])
+
+    run(cmd, cwd=CORE, env=env)
+
+    ext = ".exe" if goos == "windows" else ""
+    rel_dir = CORE / "target" / (target_triple if use_target_flag else "") / "release"
+    built_bin = rel_dir / f"{CRATE_BIN}{ext}"
+    if not built_bin.is_file():
+        print(f"cargo build 完成，但未找到 {built_bin}", file=sys.stderr)
         return 1
+
+    binary = outdir / f"{APP_NAME}{ext}"
+    shutil.copy2(built_bin, binary)
+    if goos != "windows":
+        binary.chmod(0o755)
     print(f"可执行文件：{binary}（{binary.stat().st_size / 1048576:.1f} MB）", flush=True)
 
-    if goos == "windows":
+    if goos != "darwin":
         return 0
 
     app = outdir / f"{APP_NAME}.app"
@@ -106,8 +126,6 @@ def build(args) -> int:
     with (app / "Contents" / "Info.plist").open("wb") as fh:
         plistlib.dump(meta, fh)
 
-    # 没有开发者证书也要签名，否则 Apple Silicon 上直接拒绝启动。
-    # ad-hoc（"-"）不需要证书，代价是首次打开要用户手动放行。
     if shutil.which("codesign"):
         run(["codesign", "--force", "--deep", "--sign", "-", app])
     print(f"App：{app}", flush=True)
@@ -123,18 +141,16 @@ def build(args) -> int:
 
 
 def main() -> int:
-    # Windows 控制台默认 cp1252，打印中文会直接 UnicodeEncodeError，
-    # 以前就是这一步把编译成功的 job 判成失败。
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except AttributeError:
             pass
 
-    parser = argparse.ArgumentParser(description="编译单文件桌面版")
+    parser = argparse.ArgumentParser(description="编译单文件桌面版（Rust）")
     parser.add_argument("--platform", default="windows/amd64",
-                        choices=["windows/amd64", "darwin/arm64", "darwin/amd64"])
-    parser.add_argument("--version", default="0.0.0", help="注入 main.version，通常传标签去 v")
+                        choices=list(TARGET_MAP.keys()))
+    parser.add_argument("--version", default="0.0.0", help="注入 SCI_VERSION，通常传标签去 v")
     parser.add_argument("--out", default=str(ROOT / "dist"), help="产物目录")
     parser.add_argument("--dmg", action="store_true", help="macOS 额外生成 DMG")
     return build(parser.parse_args())

@@ -32,6 +32,8 @@ function makeApi(state) {
       payload = state.stateData;
     } else if (url === "/api/history") {
       payload = { ok: true, items: [] };
+    } else if (url === "/api/ai/checkpoint") {
+      payload = { ok: true, checkpoint: null };
     } else {
       payload = { ok: true };
     }
@@ -167,6 +169,17 @@ function stateData() {
   check("预览区默认隐藏", doc.querySelector("#preview").closest("section").classList.contains("hidden"));
   check("历史标题就是「历史」", doc.querySelector("#historyView h2").textContent === "历史");
   check("树首行是「全部游戏 · N款」", doc.querySelector("#dynamicTree button").textContent.includes("全部游戏 · 5款"));
+
+  // ---- 6) 方案 1：AI 增量模式与元数据补全控件 ----
+  const scopeEl = doc.querySelector("#aiScope");
+  const batchEl = doc.querySelector("#aiBatchSize");
+  const enrichEl = doc.querySelector("#aiEnrich");
+  check("AI 增量范围选择存在且默认 incremental", !!scopeEl && scopeEl.value === "incremental");
+  check("AI 批大小选择存在且默认 30", !!batchEl && batchEl.value === "30");
+  check("steamcmd 元数据补全开关默认开启", !!enrichEl && enrichEl.checked === true);
+  // 当前 5 款中 2 款已拖入「主系列」、3 款仍为「未分类」，incremental 应只筛出 3 款
+  check("selectAIGames('incremental') 只选出未分类游戏", window.selectAIGames("incremental").length === 3);
+  check("selectAIGames('all') 返回全库 5 款", window.selectAIGames("all").length === 5);
 
   check("无未捕获 JS 错误", errors().length === 0);
   if (errors().length) console.log("JS errors:", errors());

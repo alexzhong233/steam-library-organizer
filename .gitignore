@@ -36,8 +36,9 @@ __pycache__/
 *.app/
 /dist/
 
-# 本地 Go 构建缓存（沙箱里默认的 %LOCALAPPDATA%\go-build 可能没有写权限）
+# 本地 Go/Rust 构建缓存与产物
 /.gocache/
+/work/importer-v2/target/
 
 # 界面测试的 Node 依赖（package.json / package-lock.json 入库，node_modules 不入库）
 node_modules/

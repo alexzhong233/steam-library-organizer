@@ -67,16 +67,17 @@ Windows 账号识别继续使用原来的注册表 ActiveUser 逻辑，用户已
 - `history/`：工具同目录的可管理历史；外部方案可以手动复制相应记录到这里。
 - 独立方案包中的 `classification.json`、HTML、逐项依据等不属于程序内置数据。
 - 源码目录 `classification.json` 是旧的个人回归测试夹具，程序不自动加载它；公开发布前应替换为匿名夹具。
-- Go/JavaScript 完整源码和 vendored 依赖使用 MIT License，第三方依赖见 `THIRD_PARTY.md`。
+- Rust/JavaScript 完整源码使用 MIT License，第三方依赖见 `Cargo.toml` / `THIRD_PARTY.md`。
 
-需要 Go 1.23 或更新版本：
+需要 Rust 1.85 或更新版本（以及 Node.js 运行前端/桥接测试）：
 
 ```sh
-go test -mod=vendor ./...
+cargo test
+cargo test --features desktop
 node --test bridge_test.mjs
-GOOS=windows GOARCH=amd64 go build -mod=vendor -o SteamCollectionImporter.exe .
-GOOS=windows GOARCH=arm64 go build -mod=vendor -o SteamCollectionImporter-arm64.exe .
-GOOS=darwin GOARCH=arm64 go build -mod=vendor -o SteamCollectionImporter .
+node ui_dom_test.mjs
+cargo build --release
+cargo build --release --features desktop
 ```
 
 `collection_order` 控制工具里的方案显示顺序和创建处理顺序。Steam 自身的字母排序由客户端决定，工具不会修改 Steam 的排序实现。

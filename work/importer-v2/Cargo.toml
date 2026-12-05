@@ -1,0 +1,57 @@
+[package]
+name = "steam-collection-importer"
+version = "3.0.0"
+edition = "2021"
+license = "MIT"
+description = "Steam library collection organizer and free-license removal tool"
+
+[lib]
+name = "steam_collection_importer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "steam-collection-importer"
+path = "src/main.rs"
+
+[features]
+default = []
+desktop = ["dep:tao", "dep:wry", "dep:dirs"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
+chrono = { version = "0.4", features = ["clock"] }
+dirs = { version = "6", optional = true }
+hex = "0.4"
+http = "1"
+http-body-util = "0.1"
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-util"] }
+tower = { version = "0.5", features = ["util"] }
+tungstenite = "0.26"
+url = "2"
+
+tao = { version = "0.32", optional = true }
+wry = { version = "0.50", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_System_Console",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

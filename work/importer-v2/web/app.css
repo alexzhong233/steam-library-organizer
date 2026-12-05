@@ -695,3 +695,27 @@ html[data-theme='light'] #collectionHint {
 .table-wrap td:nth-child(8) {
   width: 80px;
 }
+.ai-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ai-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ai-opt input[type='checkbox'] {
+  margin: 0;
+}
+.ai-checkpoint {
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+}

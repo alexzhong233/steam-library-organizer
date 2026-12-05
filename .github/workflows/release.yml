@@ -7,19 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号，例如 v2.3.3；留空则使用 v0.0.0-run.<运行号>"
+        description: "版本号，例如 v3.0.0；留空则使用 v0.0.0-run.<运行号>"
         required: false
         type: string
 
 permissions:
   contents: write
 
-env:
-  GO_VERSION: "1.23.x"
-
 jobs:
-  # 版本号先算出来：Windows 与 macOS 各自编译时用它注入 -X main.version，
-  # 这样二进制里 `-manifest-info` 显示的版本与 Release 标签永远一致。
   version:
     name: 确定版本号
     runs-on: ubuntu-latest
@@ -39,7 +34,7 @@ jobs:
           else tag="v0.0.0-run.$RUN_NUMBER"; fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "ver=${tag#v}" >> "$GITHUB_OUTPUT"
-          echo "版本：$tag（注入 main.version=${tag#v}）"
+          echo "版本：$tag（注入 SCI_VERSION=${tag#v}）"
 
   test:
     name: 测试
@@ -51,18 +46,16 @@ jobs:
       - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: 安装 Go
-        uses: actions/setup-go@v5
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 Cargo
+        uses: Swatinem/rust-cache@v2
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: work/importer-v2/go.sum
+          workspaces: work/importer-v2
 
-      - name: 运行 Go 测试
-        run: go test ./...
-
-      # 桌面入口的测试不在这里跑：-tags desktop 在 Linux 上要 gtk+-3.0 与
-      # webkit2gtk 的头文件，ubuntu runner 没有装。桌面版只发 Windows 与 macOS，
-      # 那两个平台各自的 job 里已经跑过同一批测试。
+      - name: 运行 Rust 测试
+        run: cargo test
 
       - name: 运行桥接测试
         run: |
@@ -87,23 +80,23 @@ jobs:
       matrix:
         include:
           - arch: x64
-            goarch: amd64
+            targetarch: amd64
     steps:
       - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: 安装 Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: work/importer-v2/go.sum
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
 
-      # 桌面入口（-tags desktop）与核心同包，产物就是一个 exe，
-      # 不再需要另外复制一份 core 到 Resources 里。
+      - name: 缓存 Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: work/importer-v2
+
       - name: 编译单文件
         shell: pwsh
         run: |
-          python scripts/build_desktop.py --platform windows/${{ matrix.goarch }} `
+          python scripts/build_desktop.py --platform windows/${{ matrix.targetarch }} `
             --version ${{ needs.version.outputs.ver }} --out dist
           Get-ChildItem dist
 
@@ -144,23 +137,22 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            goarch: arm64
+            targetarch: arm64
     steps:
       - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: 安装 Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: work/importer-v2/go.sum
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
 
-      # .app 里的 Contents/MacOS/ 下只有一个可执行文件，
-      # 没有旧版那种 Resources/SteamCollectionImporterCore 子进程。
-      # 脚本里会做 ad-hoc 签名，否则 Apple Silicon 直接拒绝启动。
+      - name: 缓存 Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: work/importer-v2
+
       - name: 编译 .app 与 DMG
         run: |
-          python3 scripts/build_desktop.py --platform darwin/${{ matrix.goarch }} \
+          python3 scripts/build_desktop.py --platform darwin/${{ matrix.targetarch }} \
             --version ${{ needs.version.outputs.ver }} --out dist --dmg
           ls -R dist | head -20
 
@@ -180,7 +172,7 @@ jobs:
           set -e
           base="SteamCollectionImporter-macOS-${{ matrix.arch }}"
           ditto -c -k --sequesterRsrc --keepParent "dist/SteamCollectionImporter.app" "$base.zip"
-          mv "dist/SteamCollectionImporter-macOS-${{ matrix.goarch }}.dmg" "$base.dmg"
+          mv "dist/SteamCollectionImporter-macOS-${{ matrix.targetarch }}.dmg" "$base.dmg"
           shasum -a 256 "$base.zip" "$base.dmg" > "$base.SHA256SUMS.txt"
           ls -lh "$base".*
 
@@ -196,8 +188,6 @@ jobs:
   release:
     name: 创建 GitHub Release
     needs: [version, windows, macos]
-    # 手动触发（workflow_dispatch）只用来验证整条链路能不能编译出来，
-    # 不建 Release、不打标签；只有推 v* 标签才是真的发版。
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -220,9 +210,8 @@ jobs:
             echo ""
             echo "## 关于「单文件」"
             echo ""
-            echo "程序只有一个可执行文件：Windows 是一个 exe；macOS 的 .app 里 \`Contents/MacOS/\` 下也只有一个可执行文件。"
-            echo "没有附带的核心子进程、没有 Resources 里的第二个二进制、不监听任何本地端口——"
-            echo "核心与窗口跑在同一个进程里，直接从内存拿页面。"
+            echo "程序基于 Rust（axum + tao/wry）构建，只有一个可执行文件：Windows 是一个 exe；macOS 的 .app 里 \`Contents/MacOS/\` 下也只有一个可执行文件。"
+            echo "没有附带的核心子进程、不监听任何本地端口——核心与窗口跑在同一个进程里，直接通过自定义协议调用内存路由。"
             echo ""
             echo "## 校验"
             echo ""
@@ -235,8 +224,6 @@ jobs:
             echo ""
             echo "macOS 包为 ad-hoc 签名（未公证），首次打开如提示「无法验证开发者」，"
             echo "在「系统设置 → 隐私与安全性」里点「仍要打开」，或执行 \`xattr -dr com.apple.quarantine /Applications/SteamCollectionImporter.app\`。"
-            echo ""
-            echo "命令行版本也还在：\`go build .\` 得到 CLI，\`go build -tags desktop\` 得到桌面版。"
           } > release-notes.md
           cat release-notes.md
 

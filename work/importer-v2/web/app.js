@@ -47,8 +47,11 @@ function toggleAI() {
   let p = document.querySelector('#aiPanel');
   if (!p) return;
   p.open = !p.open;
-  if (p.open && p.scrollIntoView)
-    p.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (p.open) {
+    loadAICheckpoint();
+    if (p.scrollIntoView)
+      p.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 }
 // 导航「刷新列表」：已连接就直接重读，没连接就重启 Steam 到连接模式。
 function refreshList() {
@@ -965,31 +968,133 @@ window.addEventListener('message', (e) => {
     status('已拒绝草稿，主表未改变', true);
   }
 });
-async function suggest() {
-  let p = document.querySelector('#prompt').value.trim();
+let aiCheckpointData = null;
+function renderAICheckpoint(cp) {
+  aiCheckpointData = cp && Array.isArray(cp.completed_appids) && cp.completed_appids.length ? cp : null;
+  let bar = document.querySelector('#aiCheckpointBar');
+  let txt = document.querySelector('#aiCheckpointText');
+  if (!bar || !txt) return;
+  if (!aiCheckpointData) {
+    bar.classList.add('hidden');
+    txt.textContent = '';
+    return;
+  }
+  bar.classList.remove('hidden');
+  txt.textContent =
+    '发现未完成的 AI 整理进度：已完成 ' +
+    aiCheckpointData.completed_appids.length +
+    ' / ' +
+    (aiCheckpointData.total || aiCheckpointData.completed_appids.length) +
+    ' 款（' +
+    (aiCheckpointData.mode || 'incremental') +
+    '）';
+}
+async function loadAICheckpoint() {
+  try {
+    let x = await api('/api/ai/checkpoint');
+    if (x && x.ok) renderAICheckpoint(x.checkpoint);
+  } catch (e) {}
+}
+async function clearAICheckpoint() {
+  try {
+    await api('/api/ai/checkpoint/clear', {});
+  } catch (e) {}
+  renderAICheckpoint(null);
+}
+function isUnclassifiedTarget(t) {
+  t = String(t || '').trim();
+  return !t || t === '未分类' || t.startsWith('待整理｜') || t.startsWith('待核实｜');
+}
+function selectAIGames(scope) {
+  let games = stateData?.manifest?.games || [];
+  if (scope === 'selected') {
+    return games.filter((g) => checkedGames.has(g.appid));
+  }
+  if (scope === 'visible') {
+    let vis = new Set((visibleGames || []).map((g) => g.appid));
+    return games.filter((g) => vis.has(g.appid));
+  }
+  if (scope === 'all') {
+    return games;
+  }
+  let staticSet = new Set();
+  for (let c of stateData?.manifest?.collection_state?.collections || []) {
+    if (!c.dynamic && (!c.system || c.id === 'favorite')) {
+      for (let id of c.appids || []) staticSet.add(id);
+    }
+  }
+  let hasSnapshotState = !!stateData?.manifest?.collection_state;
+  return games.filter((g) => {
+    if (hasSnapshotState) return !staticSet.has(g.appid) && isUnclassifiedTarget(g.target);
+    return isUnclassifiedTarget(g.target);
+  });
+}
+function resumeSuggest() {
+  suggest(true);
+}
+async function suggest(resume = false) {
+  let promptEl = document.querySelector('#prompt');
+  let p = promptEl.value.trim();
+  if (resume && aiCheckpointData?.prompt && !p) {
+    p = aiCheckpointData.prompt;
+    promptEl.value = p;
+  }
   if (!p) {
     status('请先填写自己的提示词', false);
     return;
   }
-  if (!stateData.manifest.games.length) {
+  if (!stateData?.manifest?.games?.length) {
     status('请先读取 Steam 库', false);
     return;
   }
+  let scopeEl = document.querySelector('#aiScope');
+  let scope = (resume && aiCheckpointData?.mode) || (scopeEl ? scopeEl.value : 'incremental');
+  if (scopeEl && resume && aiCheckpointData?.mode) scopeEl.value = aiCheckpointData.mode;
+  let batchSize = Number(document.querySelector('#aiBatchSize')?.value || 30) || 30;
+  let enrichMeta = document.querySelector('#aiEnrich')?.checked !== false;
+
+  let scopedGames = selectAIGames(scope);
+  let completedSet = new Set(resume && aiCheckpointData ? aiCheckpointData.completed_appids || [] : []);
+  let all = resume && aiCheckpointData ? [...(aiCheckpointData.suggestions || [])] : [];
+  let todoGames = scopedGames.filter((g) => !completedSet.has(g.appid));
+
+  if (!scopedGames.length && !all.length) {
+    status(
+      scope === 'selected'
+        ? '请先勾选要整理的游戏'
+        : scope === 'incremental'
+          ? '当前没有待整理的未分类游戏；如需重排请切换整理范围'
+          : '当前范围没有可整理的游戏',
+      false,
+    );
+    return;
+  }
+
   let w = openReview(true);
   if (!w) {
     status('请允许本地审核弹窗', false);
     return;
   }
-  let games = stateData.manifest.games,
-    targets = nameList().filter((n) => !isDynamic(n)),
+  let targets = nameList().filter((n) => !isDynamic(n)),
+    dynamicNames = (stateData.snapshot?.collections || [])
+      .filter((c) => c.dynamic)
+      .map((c) => c.name),
     apps = new Map((stateData.snapshot?.apps || []).map((a) => [a.appid, a])),
-    all = [];
-  for (let i = 0; i < games.length; i += 80) {
+    total = scopedGames.length,
+    modelName = document.querySelector('#model').value;
+
+  for (let i = 0; i < todoGames.length; i += batchSize) {
+    let chunk = todoGames.slice(i, i + batchSize);
     status(
-      'AI 建议 ' + Math.min(i + 80, games.length) + ' / ' + games.length,
+      'AI 整理 (' +
+        scope +
+        ') ' +
+        Math.min(completedSet.size + i + chunk.length, total) +
+        ' / ' +
+        total,
       true,
     );
-    let batch = games.slice(i, i + 80).map((g) => ({
+    let batch = chunk.map((g) => ({
       ...g,
       price: (stateData.prices || {})[g.appid] || null,
       last_played: (apps.get(g.appid) || {}).last_played || 0,
@@ -997,45 +1102,98 @@ async function suggest() {
     let x = await api('/api/ai/suggest', {
       url: document.querySelector('#aiurl').value,
       key: document.querySelector('#aikey').value,
-      model: document.querySelector('#model').value,
+      model: modelName,
       prompt: p,
       games: batch,
       targets,
+      dynamic_names: dynamicNames,
+      enrich_metadata: enrichMeta,
     });
     if (!x.ok) {
-      status(x.error, false);
+      status(x.error + '（已完成进度已保存，可点击“继续上次进度”）', false);
       return;
     }
-    try {
-      let raw = x.response.choices?.[0]?.message?.content || '';
-      raw = raw
-        .replace(/^\x60\x60\x60json\s*/, '')
-        .replace(/\s*\x60\x60\x60$/, '');
-      let parsed = JSON.parse(raw);
-      all.push(...(Array.isArray(parsed) ? parsed : parsed.suggestions || []));
-    } catch (e) {
-      status('AI 返回不是可解析 JSON', false);
-      return;
+    let items = Array.isArray(x.parsed) ? x.parsed : null;
+    if (!items) {
+      try {
+        let raw = x.response?.choices?.[0]?.message?.content || '';
+        raw = raw
+          .replace(/^\x60\x60\x60json\s*/, '')
+          .replace(/\s*\x60\x60\x60$/, '');
+        let parsed = JSON.parse(raw);
+        items = Array.isArray(parsed) ? parsed : parsed.suggestions || [];
+      } catch (e) {
+        status('AI 返回不是可解析 JSON（已完成进度已保存）', false);
+        return;
+      }
     }
+    all.push(...items);
+    for (let g of chunk) completedSet.add(g.appid);
+    let cp = {
+      id: aiCheckpointData?.id || 'cp-' + Date.now(),
+      mode: scope,
+      prompt: p,
+      model: modelName,
+      total,
+      completed_appids: [...completedSet],
+      suggestions: all,
+      updated_at: new Date().toISOString(),
+    };
+    renderAICheckpoint(cp);
+    api('/api/ai/checkpoint/save', cp).catch(() => {});
   }
+
   let draft = JSON.parse(JSON.stringify(stateData.manifest));
-  delete draft.collection_state;
   let by = new Map(all.map((v) => [Number(v.appid), v]));
+  if (scope === 'all') {
+    delete draft.collection_state;
+  }
+  let touchedIDs = new Set();
   for (let g of draft.games) {
     let v = by.get(g.appid);
     if (
       v &&
       typeof v.target === 'string' &&
       v.target.trim() &&
-      !isDynamic(v.target)
+      !isDynamic(v.target.trim())
     ) {
       g.target = v.target.trim();
       g.priority = 6;
       g.dynamic_only_if_matched = false;
       g.reason = 'AI 建议（待审核）：' + (v.reason || '');
+      touchedIDs.add(g.appid);
     }
   }
-  await draftReview(draft, 'AI 分类建议', '用户提示词');
+  if (draft.collection_state && scope !== 'all' && touchedIDs.size) {
+    let cols = draft.collection_state.collections || [];
+    for (let c of cols) {
+      if (!c.dynamic && (!c.system || c.id === 'favorite')) {
+        c.appids = (c.appids || []).filter((id) => !touchedIDs.has(id));
+      }
+    }
+    for (let g of draft.games) {
+      if (!touchedIDs.has(g.appid) || !g.target || g.target === '未分类') continue;
+      let col = cols.find(
+        (c) => !c.dynamic && (!c.system || c.id === 'favorite') && c.name === g.target,
+      );
+      if (!col) {
+        col = {
+          id: 'ai-' + Date.now() + '-' + cols.length,
+          name: g.target,
+          dynamic: false,
+          system: false,
+          editable: true,
+          deletable: true,
+          appids: [],
+        };
+        cols.push(col);
+      }
+      if (!col.appids.includes(g.appid)) col.appids.push(g.appid);
+    }
+    draft.collection_state.collections = cols;
+  }
+  await clearAICheckpoint();
+  await draftReview(draft, 'AI 分类建议（' + scope + '）', '用户提示词');
   status('AI 草稿已打开独立审核窗口', true);
 }
 async function importRules() {
@@ -1180,6 +1338,7 @@ async function startup() {
   bindCollectionHint();
   bindSearchToggle();
   await loadPrefs();
+  await loadAICheckpoint();
   await loadState();
   while (!stateData.startup_done && !stateData.connected) {
     await new Promise((resolve) => setTimeout(resolve, 1000));

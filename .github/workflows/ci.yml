@@ -9,9 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  GO_VERSION: "1.23.x"
-
 jobs:
   test:
     name: 单元测试
@@ -23,41 +20,24 @@ jobs:
       - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: 安装 Go
-        uses: actions/setup-go@v5
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: work/importer-v2/go.sum
+          components: clippy
 
-      # 只测命令行构建。桌面构建（-tags desktop）在 Linux 上需要 gtk/webkit 头文件，
-      # ubuntu runner 没有；它的测试放在下面的 desktop job（Windows）里跑。
-      - name: go vet
-        run: go vet ./...
+      - name: 缓存 Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: work/importer-v2
 
-      - name: go test
-        id: gotest
-        # 个人清单 classification.json 不进仓库，测试会自动回落到
-        # classification.example.json，依赖真实 AppID 的断言随即跳过。
-        # tee 会吞掉退出码，所以先记下 outcome，再单独汇总失败原因。
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          go test -v ./... 2>&1 | tee /tmp/go-test.log
+      - name: cargo clippy
+        run: cargo clippy --all-targets -- -D warnings
 
-      - name: 汇总测试失败
-        if: steps.gotest.outcome == 'failure'
-        run: |
-          echo "## go test 失败明细" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          grep -E "^--- FAIL|^FAIL|panic:|^ +[A-Za-z0-9_]+_test\.go:[0-9]+:" /tmp/go-test.log | head -60 >> "$GITHUB_STEP_SUMMARY" || true
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          # 转成 annotation，Actions 页面和 check-runs API 都能读到
-          grep -E "^--- FAIL|panic:|^ +[A-Za-z0-9_]+_test\.go:[0-9]+:" /tmp/go-test.log \
-            | head -15 | while IFS= read -r line; do echo "::error::$line"; done
-          exit 1
+      - name: cargo test
+        run: cargo test
 
       # 界面交互回归：jsdom 加载 web/ 下的真实页面，验证主题切换、
-      # AI 浮层、表头全选、拖拽归类四条链路。
+      # AI 浮层、增量模式控件、表头全选、拖拽归类。
       - name: 安装界面测试依赖
         run: npm ci --no-audit --no-fund
 
@@ -81,59 +61,48 @@ jobs:
         run: node --test bridge_test.mjs
 
   build:
-    name: 编译 ${{ matrix.os }}/${{ matrix.arch }}
-    runs-on: ubuntu-latest
+    name: 编译 CLI (${{ matrix.os }})
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows
-            arch: amd64
+          - os: linux-x64
+            runner: ubuntu-latest
+            ext: ""
+            smoke: true
+          - os: windows-x64
+            runner: windows-latest
             ext: .exe
-          - os: windows
-            arch: arm64
-            ext: .exe
-          - os: darwin
-            arch: arm64
+            smoke: false
+          - os: macos-arm64
+            runner: macos-14
             ext: ""
-          - os: darwin
-            arch: amd64
-            ext: ""
-          - os: linux
-            arch: amd64
-            ext: ""
+            smoke: false
     steps:
       - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: 安装 Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: work/importer-v2/go.sum
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: 编译核心
+      - name: 缓存 Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: work/importer-v2
+
+      - name: 编译 CLI 核心
         working-directory: work/importer-v2
         env:
-          GOOS: ${{ matrix.os }}
-          GOARCH: ${{ matrix.arch }}
-          CGO_ENABLED: "0"
-        run: |
-          go build -trimpath -ldflags "-s -w -X main.version=v0.0.0-ci" \
-            -o "$RUNNER_TEMP/core${{ matrix.ext }}" .
-          ls -lh "$RUNNER_TEMP/core${{ matrix.ext }}"
+          SCI_VERSION: v0.0.0-ci
+        run: cargo build --release
 
-      - name: 冒烟：离线自测
-        # -self-test 不连 Steam，只验证内置逻辑，可跨平台跑。
-        if: matrix.os == 'linux'
+      - name: 冒烟：离线自测与清单信息
+        if: matrix.smoke
+        working-directory: work/importer-v2
         run: |
-          chmod +x "$RUNNER_TEMP/core"
-          "$RUNNER_TEMP/core" -self-test
-
-      - name: 冒烟：清单信息
-        if: matrix.os == 'linux'
-        run: |
-          "$RUNNER_TEMP/core" -manifest-info
+          ./target/release/steam-collection-importer -self-test
+          ./target/release/steam-collection-importer -manifest-info
 
   desktop:
     name: 桌面单文件（Windows）
@@ -145,19 +114,21 @@ jobs:
       - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: 安装 Go
-        uses: actions/setup-go@v5
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: work/importer-v2/go.sum
+          components: clippy
 
-      # 桌面入口和核心在同一个包里（-tags desktop），窗口直接拿内存里的 handler。
-      # 三条约定（/ → /ui、/ui → /、注入 __desktopShell）由 desktop_test.go 盯住。
-      - name: go vet
-        run: go vet -tags desktop,production ./...
+      - name: 缓存 Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: work/importer-v2
 
-      - name: go test
-        run: go test -tags desktop,production ./...
+      - name: cargo clippy (desktop)
+        run: cargo clippy --features desktop --all-targets -- -D warnings
+
+      - name: cargo test (desktop)
+        run: cargo test --features desktop
 
       - name: 编译单文件 GUI
         shell: pwsh
@@ -166,7 +137,6 @@ jobs:
             --platform windows/amd64 --version v0.0.0-ci --out "$env:RUNNER_TEMP/dist"
           Get-ChildItem "$env:RUNNER_TEMP/dist"
 
-      # 这条断言就是「单文件」本身：多出任何文件（比如以前的 Resources 子进程）都算失败。
       - name: 确认产物只有一个文件
         shell: pwsh
         run: |
@@ -189,7 +159,6 @@ jobs:
         run: |
           set -e
           fail=0
-          # 真实 Steam 清单、账号、库快照一律不进仓库
           for pattern in 'work/importer-v2/classification.json' \
                          'work/importer-v2/live-fresh.json'; do
             if git ls-files --error-unmatch "$pattern" >/dev/null 2>&1; then
@@ -197,10 +166,7 @@ jobs:
               fail=1
             fi
           done
-          # 只针对真实账号，不用通用 17 位正则——测试夹具里的假 ID
-          # （基址+12345）是合法且必要的，不该被误伤。
-          # 必须排除 .github：否则规则字符串会命中本文件自己。
-          if git grep -nIE '137903045|76561198098168773' -- ':!vendor' ':!.github' ':!*.md'; then
+          if git grep -nIE '137903045|76561198098168773' -- ':!.github' ':!*.md'; then
             echo "::error::源码中出现真实账号标识"
             fail=1
           fi
