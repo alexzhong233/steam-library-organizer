@@ -36,6 +36,7 @@ INFO_PLIST = {
     "CFBundleName": "Steam 收藏整理",
     "CFBundleDisplayName": "Steam 收藏整理",
     "CFBundlePackageType": "APPL",
+    "CFBundleIconFile": "AppIcon",
     "CFBundleInfoDictionaryVersion": "6.0",
     "LSMinimumSystemVersion": "11.0",
     "NSHighResolutionCapable": True,
@@ -125,6 +126,17 @@ def build(args) -> int:
     meta["CFBundleVersion"] = version
     with (app / "Contents" / "Info.plist").open("wb") as fh:
         plistlib.dump(meta, fh)
+
+    logo_png = CORE / "web" / "logo.png"
+    if logo_png.is_file():
+        res_dir = app / "Contents" / "Resources"
+        res_dir.mkdir(parents=True, exist_ok=True)
+        png_bytes = logo_png.read_bytes()
+        chunk = b"ic08" + (8 + len(png_bytes)).to_bytes(4, "big") + png_bytes
+        icns_bytes = b"icns" + (8 + len(chunk)).to_bytes(4, "big") + chunk
+        icns_path = res_dir / "AppIcon.icns"
+        icns_path.write_bytes(icns_bytes)
+        icns_path.chmod(0o644)
 
     if shutil.which("codesign"):
         run(["codesign", "--force", "--deep", "--sign", "-", app])

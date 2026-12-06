@@ -4,6 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Steam 收藏整理</title>
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <link rel="shortcut icon" href="/favicon.ico" />
     <script>
       try {
         document.documentElement.setAttribute(
@@ -17,255 +19,593 @@
     </style>
   </head>
   <body>
-    <main>
-      <div class="top">
-        <div>
-          <h1>Steam 收藏整理</h1>
-        </div>
-        <div class="top-right">
-          <div id="status" class="status">正在读取 Steam…</div>
-        </div>
+    <header class="app-bar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <img
+            class="brand-logo"
+            src="/logo.png"
+            alt="Steam 收藏整理"
+            width="28"
+            height="28"
+          />
+        </span>
+        <h1>Steam 收藏整理</h1>
       </div>
-      <div id="themeSwitcher">
+      <nav class="nav-tabs" aria-label="主导航">
         <button
+          type="button"
+          class="nav-tab nav-tab--library"
+          onclick="showTab('library')"
+        >
+          游戏库
+        </button>
+        <button
+          type="button"
+          class="nav-tab nav-tab--history"
+          onclick="showTab('history')"
+        >
+          历史
+        </button>
+      </nav>
+      <div class="app-bar-actions">
+        <div id="status" class="status" role="status" aria-live="polite">
+          正在读取 Steam…
+        </div>
+        <button
+          type="button"
+          class="btn-ghost connection-action"
+          onclick="diagnostics()"
+        >
+          连接诊断
+        </button>
+        <button
+          type="button"
+          class="btn-ghost connection-action"
+          onclick="refreshList()"
+        >
+          刷新列表
+        </button>
+        <button
+          type="button"
           id="themeToggle"
-          class="theme-toggle"
+          class="icon-btn theme-toggle"
           onclick="toggleTheme()"
           title="切换白天/黑夜模式"
           aria-label="切换白天/黑夜模式"
         >
           🌙
         </button>
+        <button type="button" class="btn-ghost" onclick="quitTool()">
+          退出工具
+        </button>
       </div>
-      <div class="toolbar codex-nav">
-        <button onclick="showTab('library')" class="secondary">游戏库</button
-        ><button onclick="showTab('history')" class="secondary">历史</button
-        ><button onclick="diagnostics()" class="connection-action">
-          连接诊断</button
-        ><button onclick="refreshList()" class="secondary connection-action">
-          刷新列表</button
-        ><button onclick="quitTool()" class="secondary">退出工具</button>
-      </div>
-      <section id="diagnosticsPanel" class="panel hidden">
-        <h2>连接诊断</h2>
-        <div id="diagnosticsResult"></div>
-      </section>
-      <dialog id="diagnosticsDialog">
-        <div class="dialog-head">
-          <h2>连接诊断</h2>
-          <button
-            type="button"
-            class="secondary"
-            onclick="document.querySelector('#diagnosticsDialog').close()"
-          >
-            关闭
-          </button>
-        </div>
-        <div id="diagnosticsDialogContent"><p>正在等待诊断结果…</p></div>
-      </dialog>
-      <div id="libraryView">
-        <div class="layout">
-          <aside class="panel sticky">
-            <div class="view-switch">
-              <button
-                class="secondary"
-                onclick="
-                  browsingActual = true;
-                  selected = '';
-                  renderAll();
-                "
+    </header>
+
+    <main class="app-main">
+      <div id="libraryView" class="workspace-grid">
+        <aside class="sidebar">
+          <div class="view-switch">
+            <button
+              type="button"
+              onclick="browsingActual = true; selected = ''; renderAll();"
+            >
+              当前收藏
+            </button>
+            <button
+              type="button"
+              onclick="browsingActual = false; selected = ''; renderAll();"
+            >
+              待保存
+            </button>
+          </div>
+          <div id="collectionHead">
+            <h2>收藏</h2>
+            <button
+              type="button"
+              id="collectionHint"
+              class="hint-btn"
+              aria-label="动态收藏由你在 Steam 中创建和维护，程序只读取它们来计算重叠，不会自动创建、改名或修改动态规则。"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
               >
-                当前收藏</button
-              ><button
-                class="secondary"
-                onclick="
-                  browsingActual = false;
-                  selected = '';
-                  renderAll();
-                "
-              >
-                待保存
-              </button>
-            </div>
-            <div id="collectionHead">
-              <h2>收藏</h2>
-              <span
-                id="collectionHint"
-                tabindex="0"
-                role="note"
-                aria-label="动态收藏由你在 Steam 中创建和维护，程序只读取它们来计算重叠，不会自动创建、改名或修改动态规则。"
-                >ⓘ</span
-              ><button onclick="apply()" class="warn">确认保存收藏</button>
-            </div>
-            <div id="dynamicTree" class="tree"></div>
-            <div id="staticTree" class="tree"></div>
-          </aside>
-          <section class="panel">
-            <div class="toolbar codex-main-heading">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v5" />
+                <path d="M12 8h.01" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="btn-primary btn-sm"
+              onclick="openApplyPreview()"
+            >
+              保存至 Steam
+            </button>
+          </div>
+          <div id="dynamicTree" class="tree"></div>
+          <div id="staticTree" class="tree"></div>
+        </aside>
+
+        <section class="main-pane">
+          <div class="pane-header">
+            <div class="pane-title-group">
               <h2 id="collectionTitle">全部游戏</h2>
+              <span id="collectionMeta" class="meta-badge"></span>
+            </div>
+            <div class="pane-actions">
               <button
-                onclick="toggleAI()"
+                type="button"
                 id="aiToggle"
-                class="secondary"
+                class="btn-ghost"
+                onclick="toggleAI()"
                 title="打开或收起 AI 整理面板"
               >
-                ✨ AI 整理</button
-              ><span id="selectionCount" class="subtle"
-                >已选 0 款（跨页保留）</span
-              ><button
+                <svg
+                  class="btn-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z" />
+                  <path d="M18 14l.8 2.2L21 17l-2.2.8L18 20l-.8-2.2L15 17l2.2-.8L18 14Z" />
+                </svg>
+                AI 整理
+              </button>
+              <button
+                type="button"
+                class="btn-secondary"
+                onclick="refreshPrices()"
+              >
+                获取商店资料和价格
+              </button>
+              <button
+                type="button"
+                class="btn-danger-ghost"
                 onclick="previewRemoval()"
-                class="warn"
                 title="仅可移除中国区当前免费、之后仍可重新获取且没有游玩记录的游戏；工具会在执行前再次核验。"
                 aria-label="仅可移除中国区当前免费、之后仍可重新获取且没有游玩记录的游戏；工具会在执行前再次核验。"
               >
-                移除游戏</button
-              ><button onclick="refreshPrices()" class="secondary">
-                获取商店资料和价格</button
-              ><span id="collectionMeta" class="subtle" hidden></span>
+                移除游戏
+              </button>
             </div>
-            <div id="filterColumn">
+          </div>
+
+          <div id="filterColumn">
+            <div class="search-field">
+              <svg
+                class="search-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.2-3.2" />
+              </svg>
               <input
                 id="search"
                 placeholder="搜索名称、AppID 或厂商"
-                oninput="
-                  pageNo = 0;
-                  renderGames();
-                "
-              /><button
-                id="searchToggle"
+                oninput="pageNo = 0; renderGames();"
+              />
+              <button
                 type="button"
-                class="secondary"
+                id="searchToggle"
+                class="search-toggle"
                 title="显示或隐藏搜索框"
+                aria-label="显示或隐藏搜索框"
               >
-                🔍 搜索</button
-              ><select
-                id="gameSort"
-                onchange="
-                  pageNo = 0;
-                  renderGames();
-                "
-              >
-                <option value="name">按名称</option>
-              </select>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 7h16" />
+                  <path d="M4 12h10" />
+                  <path d="M4 17h7" />
+                </svg>
+              </button>
             </div>
             <select
               id="publisherFilter"
-              hidden
-              onchange="
-                pageNo = 0;
-                renderGames();
-              "
-            ></select>
-            <input
-              id="bulkTarget"
-              list="bulkTargets"
-              hidden
-              placeholder="输入或选择目标静态收藏"
-            /><datalist id="bulkTargets"></datalist>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>
-                      <input
-                        id="selectAll"
-                        type="checkbox"
-                        title="全选当前筛选结果（跨页）"
-                        aria-label="全选当前筛选结果"
-                      />
-                    </th>
-                    <th>游戏</th>
-                    <th>目标收藏</th>
-                    <th>发行厂商</th>
-                    <th>最后游玩</th>
-                    <th>游玩时长</th>
-                    <th>中国区价格</th>
-                    <th>状态</th>
-                  </tr>
-                </thead>
-                <tbody id="games"></tbody>
-              </table>
+              aria-label="按发行厂商筛选"
+              onchange="pageNo = 0; renderGames();"
+            >
+              <option value="">全部发行厂商</option>
+            </select>
+            <select
+              id="gameSort"
+              aria-label="排序方式"
+              onchange="pageNo = 0; renderGames();"
+            >
+              <option value="name">按名称</option>
+              <option value="recent">最近游玩</option>
+              <option value="playtime">游玩时长</option>
+            </select>
+          </div>
+
+          <div id="bulkBar">
+            <span id="selectionCount" class="selection-count">
+              已选 0 款（跨页保留）
+            </span>
+            <div class="bulk-target">
+              <input
+                id="bulkTarget"
+                list="bulkTargets"
+                placeholder="输入或选择目标静态收藏"
+              />
+              <datalist id="bulkTargets"></datalist>
             </div>
-            <div class="toolbar">
-              <button onclick="pageBy(-1)" class="secondary">上一页</button
-              ><span id="pageInfo" class="subtle"></span
-              ><button onclick="pageBy(1)" class="secondary">下一页</button>
-            </div>
-          </section>
-          <details class="panel ai-panel" id="aiPanel">
-            <summary>AI 整理</summary>
-            <p class="subtle">
-              分类提示词由你编写，AI 结果会先进入独立审核窗口。
-            </p>
-            <input
-              id="aiurl"
-              placeholder="OpenAI 兼容地址，例如 https://api.example.com/v1"
-            /><input
-              id="aikey"
-              type="password"
-              placeholder="API Key（保存在本机设置文件）"
-            /><button onclick="models()">获取模型</button
-            ><select id="model"></select
-            ><div class="ai-row">
-              <select id="aiScope" title="选择 AI 整理范围">
-                <option value="incremental">增量模式：仅未分类 / 待整理（保留已有分类）</option>
-                <option value="selected">仅已勾选游戏（强制重分）</option>
-                <option value="visible">当前列表筛选结果</option>
-                <option value="all">全库重新分类</option>
-              </select>
-              <select id="aiBatchSize" title="每批处理数量">
-                <option value="25">每批 25 款</option>
-                <option value="30" selected>每批 30 款</option>
-                <option value="40">每批 40 款</option>
-                <option value="80">每批 80 款</option>
-              </select>
-            </div>
-            <label class="ai-opt">
-              <input id="aiEnrich" type="checkbox" checked />
-              <span>自动补全 Steam 元数据与标签（steamcmd.net）</span>
-            </label>
-            <div id="aiCheckpointBar" class="ai-checkpoint hidden">
-              <span id="aiCheckpointText" class="subtle"></span>
-              <div class="toolbar">
-                <button type="button" onclick="resumeSuggest()">继续上次进度</button>
-                <button type="button" class="secondary" onclick="clearAICheckpoint()">清除进度</button>
-              </div>
-            </div>
-            <textarea
-              id="prompt"
-              class="ai-prompt"
-              placeholder="请填写自己的分类规则。例如：知名大作按系列归类，精品独立游戏单独收藏，其余按玩法分类。此处参考仅供修改。"
-            ></textarea
-            ><button onclick="suggest()">生成 AI 草稿并审核</button>
-            <div id="priceInfo" class="subtle"></div>
-          </details>
-        </div>
-        <section class="panel hidden">
-          <h2>预览和执行日志</h2>
-          <div id="preview">尚未预览</div>
+            <button
+              type="button"
+              class="btn-secondary btn-sm"
+              onclick="applySelectedTarget()"
+            >
+              归类
+            </button>
+            <button type="button" class="btn-ghost btn-sm" onclick="clearSelection()">
+              清空
+            </button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">
+                    <input
+                      id="selectAll"
+                      type="checkbox"
+                      title="全选当前筛选结果（跨页）"
+                      aria-label="全选当前筛选结果"
+                    />
+                  </th>
+                  <th scope="col">游戏</th>
+                  <th scope="col">目标收藏</th>
+                  <th scope="col">发行厂商</th>
+                  <th scope="col">最后游玩</th>
+                  <th scope="col">游玩时长</th>
+                  <th scope="col">中国区价格</th>
+                  <th scope="col">状态</th>
+                </tr>
+              </thead>
+              <tbody id="games"></tbody>
+            </table>
+          </div>
+
+          <div class="pagination">
+            <button type="button" class="btn-ghost btn-sm" onclick="pageBy(-1)">
+              上一页
+            </button>
+            <span id="pageInfo" class="page-info"></span>
+            <button type="button" class="btn-ghost btn-sm" onclick="pageBy(1)">
+              下一页
+            </button>
+          </div>
         </section>
       </div>
-      <section id="historyView" class="panel hidden">
-        <h2>历史</h2>
-        <p class="subtle">
-          仅在实际应用收藏修改前自动备份；读取、导入和预览不会产生历史。外置整理清单也在这里，删除只影响本机文件。
-        </p>
-        <input
-          id="ruleFile"
-          type="file"
-          accept=".json,application/json"
-        /><button onclick="importRules()" class="secondary">
-          导入 JSON 到审核窗口</button
-        ><button onclick="exportCurrent()" class="secondary">
-          导出当前方案 JSON</button
-        ><button onclick="exportLibrary()" class="secondary">
-          导出游戏列表和收藏</button
-        ><button onclick="refreshHistory()" class="secondary">刷新历史</button>
-        <div id="historyList" class="tree"></div>
+
+      <section id="historyView" class="history-view hidden">
+        <div class="history-card">
+          <div class="history-head">
+            <h2>历史</h2>
+            <p class="subtle">
+              仅在实际应用收藏修改前自动备份；读取、导入和预览不会产生历史。外置整理清单也在这里，删除只影响本机文件。
+            </p>
+          </div>
+          <div class="history-actions">
+            <input
+              id="ruleFile"
+              class="file-input"
+              type="file"
+              accept=".json,application/json"
+            />
+            <button type="button" class="btn-secondary" onclick="importRules()">
+              导入 JSON 到审核窗口
+            </button>
+            <button type="button" class="btn-ghost" onclick="exportCurrent()">
+              导出当前方案 JSON
+            </button>
+            <button type="button" class="btn-ghost" onclick="exportLibrary()">
+              导出游戏列表和收藏
+            </button>
+            <button type="button" class="btn-ghost" onclick="refreshHistory()">
+              刷新历史
+            </button>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </div>
       </section>
     </main>
+
+    <details class="ai-drawer" id="aiPanel">
+      <summary class="ai-drawer-summary">
+        <span class="ai-drawer-title">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z" />
+          </svg>
+          AI 整理
+        </span>
+        <span class="ai-drawer-sub">先审核再应用</span>
+      </summary>
+      <button
+        type="button"
+        class="icon-btn ai-drawer-close"
+        onclick="toggleAI()"
+        title="收起 AI 整理面板"
+        aria-label="收起 AI 整理面板"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M6 6l12 12M18 6 6 18" />
+        </svg>
+      </button>
+      <div class="ai-drawer-body">
+        <p class="ai-drawer-desc subtle">
+          分类提示词由你编写，AI 结果会先进入独立审核窗口。
+        </p>
+        <label class="field">
+          <span>接口地址</span>
+          <input
+            id="aiurl"
+            placeholder="OpenAI 兼容地址，例如 https://api.example.com/v1"
+          />
+        </label>
+        <label class="field">
+          <span>API Key</span>
+          <input
+            id="aikey"
+            type="password"
+            autocomplete="off"
+            placeholder="API Key（保存在本机设置文件）"
+          />
+        </label>
+        <div class="field-row">
+          <button type="button" class="btn-secondary btn-sm" onclick="models()">
+            获取模型
+          </button>
+          <select id="model" aria-label="模型"></select>
+        </div>
+        <div class="field-row">
+          <select id="aiScope" title="选择 AI 整理范围">
+            <option value="incremental" selected>增量模式：仅未分类 / 待整理（保留已有分类）</option>
+            <option value="selected">仅已勾选游戏（强制重分）</option>
+            <option value="visible">当前列表筛选结果</option>
+            <option value="all">全库重新分类</option>
+          </select>
+          <select id="aiBatchSize" title="每批处理数量">
+            <option value="25">每批 25 款</option>
+            <option value="30" selected>每批 30 款</option>
+            <option value="40">每批 40 款</option>
+            <option value="80">每批 80 款</option>
+          </select>
+        </div>
+        <label class="ai-opt">
+          <input id="aiEnrich" type="checkbox" checked />
+          <span>自动补全 Steam 元数据与标签（steamcmd.net）</span>
+        </label>
+        <div id="aiCheckpointBar" class="ai-checkpoint hidden">
+          <span id="aiCheckpointText" class="subtle"></span>
+          <div class="ai-checkpoint-actions">
+            <button
+              type="button"
+              class="btn-primary btn-sm"
+              onclick="resumeSuggest()"
+            >
+              继续上次进度
+            </button>
+            <button
+              type="button"
+              class="btn-secondary btn-sm"
+              onclick="clearAICheckpoint()"
+            >
+              清除进度
+            </button>
+          </div>
+        </div>
+        <label class="field">
+          <span>分类规则 / 提示词</span>
+          <textarea
+            id="prompt"
+            class="ai-prompt"
+            placeholder="请填写自己的分类规则。例如：知名大作按系列归类，精品独立游戏单独收藏，其余按玩法分类。此处参考仅供修改。"
+          ></textarea>
+        </label>
+        <button type="button" class="btn-primary ai-suggest" onclick="suggest()">
+          生成 AI 草稿并审核
+        </button>
+        <div id="priceInfo" class="subtle"></div>
+      </div>
+    </details>
+
+    <dialog class="modal-dialog" id="diagnosticsDialog">
+      <div class="modal-head">
+        <h2>连接诊断</h2>
+        <button
+          type="button"
+          class="icon-btn"
+          onclick="document.querySelector('#diagnosticsDialog').close()"
+          title="关闭"
+          aria-label="关闭"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+      <div id="diagnosticsDialogContent" class="modal-body">
+        <p>正在等待诊断结果…</p>
+      </div>
+    </dialog>
+
+    <dialog class="modal-dialog modal-wide" id="applyDialog">
+      <div class="modal-head">
+        <h2>保存至 Steam · 预览</h2>
+        <button
+          type="button"
+          class="icon-btn"
+          onclick="document.querySelector('#applyDialog').close()"
+          title="关闭"
+          aria-label="关闭"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="preview" class="preview-box">尚未预览</div>
+      </div>
+      <div class="modal-foot">
+        <button
+          type="button"
+          class="btn-ghost"
+          onclick="document.querySelector('#applyDialog').close()"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn-primary"
+          id="confirmApplyBtn"
+          onclick="confirmApply()"
+        >
+          确认保存
+        </button>
+      </div>
+    </dialog>
+
+    <dialog class="modal-dialog modal-wide" id="removalDialog">
+      <div class="modal-head">
+        <h2>批量移除免费游戏 · 先检查</h2>
+        <button
+          type="button"
+          class="icon-btn"
+          onclick="document.querySelector('#removalDialog').close()"
+          title="关闭"
+          aria-label="关闭"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">
+          移除的是账号免费许可证，不是卸载文件。只执行下表通过检查的游戏；已有游玩记录、保护游戏、收费/锁区/下架、从属内容均跳过。不会编辑动态收藏或调用卸载向导。
+        </p>
+        <div id="removalRows"></div>
+        <p id="removalMessage"></p>
+      </div>
+      <div class="modal-foot">
+        <button
+          type="button"
+          class="btn-ghost"
+          onclick="document.querySelector('#removalDialog').close()"
+        >
+          关闭
+        </button>
+        <button
+          type="button"
+          class="btn-danger"
+          id="removalConfirm"
+          onclick="confirmRemoval()"
+          disabled
+        >
+          确认移除通过检查的游戏
+        </button>
+      </div>
+    </dialog>
+
     <script>
       {{JS}}
+    </script>
+    <script>
+      // Bridge the refreshed shell to helpers already present in app.js.
+      // Each guard yields automatically if app.js later defines the same name.
+      if (typeof window.openApplyPreview !== 'function') {
+        window.openApplyPreview = async function () {
+          let dialog = document.querySelector('#applyDialog');
+          try {
+            let x = await api('/api/preview', {});
+            status(x.ok ? '预览完成' : '预览被阻止：' + x.error, x.ok);
+            renderPreview(x.preview);
+            if (x.ok && dialog && dialog.showModal) dialog.showModal();
+          } catch (e) {
+            status('预览失败：' + e.message, false);
+          }
+        };
+      }
+      if (typeof window.confirmApply !== 'function') {
+        window.confirmApply = function () {
+          let dialog = document.querySelector('#applyDialog');
+          if (dialog) dialog.close();
+          apply();
+        };
+      }
+      if (typeof window.clearSelection !== 'function') {
+        window.clearSelection = function () {
+          checkedGames.clear();
+          updateSelectionCount();
+          renderGames();
+        };
+      }
     </script>
   </body>
 </html>

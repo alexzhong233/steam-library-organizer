@@ -19,10 +19,6 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-fn is_zero_i64(n: &i64) -> bool {
-    *n == 0
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Game {
@@ -536,7 +532,6 @@ pub fn audit(
         }
     }
     let mut ordinary: HashMap<i64, Vec<String>> = HashMap::new();
-    let mut _over: HashMap<i64, Vec<String>> = HashMap::new();
     for c in &s.collections {
         if c.system && c.id != "favorite" {
             continue;
@@ -545,9 +540,7 @@ pub fn audit(
             if !targets.contains_key(&id) {
                 continue;
             }
-            if allowed.contains(c.id.as_str()) {
-                _over.entry(id).or_default().push(c.name.clone());
-            } else {
+            if !allowed.contains(c.id.as_str()) {
                 ordinary.entry(id).or_default().push(c.name.clone());
             }
         }
@@ -607,9 +600,4 @@ pub fn audit(
     }
     a.verified.sort();
     a
-}
-
-#[allow(dead_code)]
-fn _keep_unused_zero(_n: &i64) -> bool {
-    is_zero_i64(_n)
 }

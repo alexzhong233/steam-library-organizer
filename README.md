@@ -14,9 +14,11 @@
 
 | 文件 | 作用 |
 |---|---|
-| `src/main.rs` / `src/gui.rs` / `src/desktop.rs` | 入口、本机 `axum` HTTP 服务、CLI 交互菜单与 `tao`/`wry` 桌面单文件壳 |
-| `src/shared.rs` | 内嵌前端资源拼装（`web/` 三个文件拼成一页）、`bridge.js`、原子写盘 |
-| `web/index.html` / `web/app.css` / `web/app.js` | 界面源码：页面骨架、深浅主题样式、单页交互（含 AI 增量模式与断点续跑） |
+| `src/main.rs` / `src/gui.rs` / `src/desktop.rs` | 入口、本机 `axum` HTTP 服务、CLI 交互菜单与 `tao`/`wry` 桌面单文件独立窗口 |
+| `build.rs` | 编译期生成并链接 Windows 可执行文件图标资源（基于 `web/logo.ico`，免外部 `rc.exe` 依赖） |
+| `src/shared.rs` | 内嵌前端资源拼装（`web/` 静态页面、`/logo.png` 与 `/favicon.ico`）、`bridge.js`、原子写盘 |
+| `web/index.html` / `web/app.css` / `web/app.js` / `web/review.html` | 界面源码：桌面应用顶栏（自定义 Logo 与 Favicon）、双栏工作台、深浅主题样式、单页交互与独立审核窗口 |
+| `web/logo.png` / `web/logo.ico` | 应用图标资源（256×256 透明 PNG 与 16/32/48/64/256 多分辨率 ICO） |
 | `bridge.js` | 在 Steam CEF 里执行的桥接脚本，负责读取库与收藏、写入收藏 |
 | `src/engine.rs` / `src/model.rs` / `src/preview.rs` | 计划求值、清单模型、只读预演、备份与 journal |
 | `src/collections_plan.rs` | 清单导入：接受规则文件、完整库导出和快照，支持多归属 |
@@ -57,6 +59,9 @@ cargo build --release
 ```sh
 cd work/importer-v2
 
+# 直接以独立桌面窗口启动（带原生标题栏/任务栏图标，零端口运行）
+cargo run --features desktop
+
 # 桌面版（Windows 得到单个 exe，macOS 得到单个可执行文件）
 cargo build --release --features desktop
 
@@ -64,7 +69,7 @@ cargo build --release --features desktop
 cargo build --release
 ```
 
-打包（macOS 会补 `Info.plist` 并做 ad-hoc 签名）：
+打包（Windows 自动嵌入 `.exe` 图标；macOS 自动补 `Info.plist`、`AppIcon.icns` 并做 ad-hoc 签名）：
 
 ```sh
 python scripts/build_desktop.py --platform windows/amd64 --version 3.0.0
@@ -75,7 +80,7 @@ python scripts/build_desktop.py --platform darwin/arm64  --version 3.0.0 --dmg
 
 ### 桌面版如何实现单进程无端口
 
-桌面版直接用 `tao` + `wry` 创建原生窗口，并通过 `with_asynchronous_custom_protocol("app", ...)` 把所有页面与 `/api/*` 请求经由 `tower::ServiceExt::oneshot` 直接交到内存里的 `axum::Router`，没有任何子进程、也不监听本地端口；命令行版则监听 `127.0.0.1` 的随机端口并自动打开默认浏览器。
+桌面版直接用 `tao` + `wry` 创建原生独立窗口（含标题栏/任务栏自定义 Logo），并通过 `with_asynchronous_custom_protocol("app", ...)` 把所有页面（含 `/logo.png` 与 `/favicon.ico`）和 `/api/*` 请求经由 `tower::ServiceExt::oneshot` 直接交到内存里的 `axum::Router`，没有任何子进程、也不监听本地端口；命令行版则监听 `127.0.0.1` 的随机端口并自动打开默认浏览器。
 
 首次运行会在 `~/.steam-collection-organizer/` 建数据目录（备份、历史、设置、缓存都在这里），不写程序所在目录——单文件分发时程序可能位于 `/Applications` 或只读路径。
 

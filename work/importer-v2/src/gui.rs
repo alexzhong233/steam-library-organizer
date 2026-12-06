@@ -296,6 +296,8 @@ pub fn build_router(state: AppState, desktop_shell: bool) -> Router {
     let router = Router::new()
         .route("/", get(root_page).post(root_page))
         .route("/review", get(review_page).post(review_page))
+        .route("/logo.png", get(logo_png))
+        .route("/favicon.ico", get(favicon_ico))
         .route("/api/history", get(api_history).post(api_history))
         .route(
             "/api/history/delete",
@@ -381,6 +383,28 @@ async fn root_page(Extension(ShellFlag(desktop)): Extension<ShellFlag>) -> Html<
 
 async fn review_page() -> Html<String> {
     Html(crate::shared::REVIEW_HTML.to_string())
+}
+
+async fn logo_png() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        crate::shared::LOGO_PNG,
+    )
+        .into_response()
+}
+
+async fn favicon_ico() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "image/x-icon"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        crate::shared::LOGO_ICO,
+    )
+        .into_response()
 }
 
 // ---------------------------------------------------------------------------

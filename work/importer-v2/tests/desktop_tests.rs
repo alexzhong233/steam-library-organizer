@@ -4,7 +4,7 @@ use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use axum::routing::{get, post};
 use axum::Router;
-use steam_collection_importer::desktop::{failure_page_html, shell_router};
+use steam_collection_importer::desktop::{failure_page_html, load_window_icon, shell_router};
 use steam_collection_importer::shared::build_gui_html;
 use tower::ServiceExt;
 
@@ -82,4 +82,9 @@ fn gui_page_desktop_flag() {
 fn failure_page_escapes_html() {
     let html = failure_page_html("Steam 未运行 <坏>&");
     assert!(html.contains("Steam 未运行 &lt;坏&gt;&amp;"));
+}
+
+#[test]
+fn window_icon_decodes_from_embedded_ico() {
+    assert!(load_window_icon().is_some());
 }

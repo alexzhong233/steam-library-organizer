@@ -41,9 +41,10 @@
 | 文件 | 职责 |
 |---|---|
 | `src/main.rs` | 命令行参数解析、`-self-test` / `-manifest-info`、控制台菜单与本地 GUI 启动 |
-| `src/desktop.rs` | `--features desktop` 原生窗口、`tao` + `wry` 自定义协议分发、`/ui` 路由映射 |
-| `src/gui.rs` | `axum` 路由（`/api/*`）、Host/Origin/方法白名单 `gui_guard` |
-| `src/shared.rs` | `include_str!` 嵌入 `web/` 与 `bridge.js`、页面组装、原子写盘 |
+| `src/desktop.rs` | `--features desktop` 独立原生窗口（设置窗口/任务栏 Logo）、`tao` + `wry` 自定义协议分发、`/ui` 路由映射 |
+| `src/gui.rs` | `axum` 路由（`/api/*`、`/logo.png`、`/favicon.ico`）、Host/Origin/方法白名单 `gui_guard` |
+| `src/shared.rs` | `include_str!`/`include_bytes!` 嵌入 `web/`（含 `web/review.html`、`logo.png`、`logo.ico`）与 `bridge.js`、页面组装、原子写盘 |
+| `build.rs` | Windows MSVC 编译期生成 `RT_ICON` / `RT_GROUP_ICON` `.res` 并链接至二进制产物 |
 
 ### 数据与引擎
 | 文件 | 职责 |

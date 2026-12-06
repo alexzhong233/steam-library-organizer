@@ -6,6 +6,17 @@ let stateData = null,
   pageSize = 50,
   reviewWindow = null,
   pendingDraft = null;
+
+const SUN_ICON =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const MOON_ICON =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>';
+const DYNAMIC_ICON =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M12 3 21 12 12 21 3 12 12 3Z"/></svg>';
+
 async function api(path, body) {
   let r = await fetch(path, {
     method: body === undefined ? 'GET' : 'POST',
@@ -28,7 +39,7 @@ function applyTheme(t) {
   } catch (e) {}
   let b = document.querySelector('#themeToggle');
   if (b) {
-    b.textContent = t === 'light' ? '☀️' : '🌙';
+    b.innerHTML = t === 'light' ? SUN_ICON : MOON_ICON;
     let tip = t === 'light' ? '切换到黑夜模式' : '切换到白天模式';
     b.title = tip;
     b.setAttribute('aria-label', tip);
@@ -122,9 +133,11 @@ function renderTree() {
   let dyn = document.querySelector('#dynamicTree'),
     stat = document.querySelector('#staticTree');
   dyn.innerHTML = '';
-  function add(label, key, count) {
+  function add(label, key, count, icon) {
     let b = document.createElement('button');
-    b.textContent = label + (count === undefined ? '' : ' · ' + count);
+    let text = label + (count === undefined ? '' : ' · ' + count);
+    if (icon) b.innerHTML = icon + ' ' + esc(text);
+    else b.textContent = text;
     b.className = selected === key ? 'active' : '';
     b.onclick = () => {
       selected = key;
@@ -143,14 +156,13 @@ function renderTree() {
   add('未分类', '@uncategorized', uncategorizedIDs().size);
   add('无静态收藏', '@no-static', noStaticIDs().size);
   for (let c of dynamicCollections())
-    add('◈ ' + c.name, c.name, (c.appids || []).length);
+    add(c.name, c.name, (c.appids || []).length, DYNAMIC_ICON);
   stat.innerHTML = '<div class="group">静态收藏 · ↑↓调整显示和处理顺序</div>';
   let names = nameList().filter((n) => n !== '未分类');
   for (let [i, n] of names.entries()) {
     let row = document.createElement('div');
     row.className = 'collection-row';
     let b = document.createElement('button');
-    b.style.flex = '1';
     b.className = selected === n ? 'active' : '';
     let count = browsingActual
       ? (
@@ -258,6 +270,11 @@ function planTargets(g) {
   return planMemberships.get(g.appid) || [];
 }
 function renderAll() {
+  let views = document.querySelectorAll('.view-switch button');
+  if (views.length >= 2) {
+    views[0].classList.toggle('active', browsingActual);
+    views[1].classList.toggle('active', !browsingActual);
+  }
   indexPlan();
   renderTree();
   renderPublisherFilter();
@@ -307,6 +324,11 @@ function updateSelectionCount() {
   let el = document.querySelector('#selectionCount');
   if (el) el.textContent = '已选 ' + checkedGames.size + ' 款（跨页保留）';
   syncSelectAll();
+}
+function clearSelection() {
+  checkedGames.clear();
+  updateSelectionCount();
+  renderGames();
 }
 function toggleSelectAll(on) {
   for (let g of visibleGames) {
@@ -477,16 +499,6 @@ function pageBy(d) {
   pageNo = Math.max(0, pageNo + d);
   renderGames();
 }
-function togglePageSelection() {
-  let boxes = [...document.querySelectorAll('#games input[type=checkbox]')],
-    all = boxes.every((b) => b.checked);
-  for (let b of boxes) {
-    b.checked = !all;
-    if (all) checkedGames.delete(Number(b.dataset.appid));
-    else checkedGames.add(Number(b.dataset.appid));
-  }
-  updateSelectionCount();
-}
 async function applyTargetTo(raw) {
   let n = (raw || '').trim();
   if (!n || isDynamic(n)) {
@@ -552,14 +564,14 @@ async function applySelectedTarget() {
 }
 function esc(x) {
   return String(x).replace(
-    /[&<>\"]/g,
+    /[&<>"']/g,
     (c) =>
       ({
         '&': '&amp;',
         '<': '&lt;',
         '>': '&gt;',
-        '\\': '&#92;',
         '"': '&quot;',
+        "'": '&#39;',
       })[c],
   );
 }
@@ -614,7 +626,6 @@ async function diagnostics() {
           '</p>',
       )
       .join('');
-    document.querySelector('#diagnosticsResult').innerHTML = html;
     let dlg = document.querySelector('#diagnosticsDialog');
     document.querySelector('#diagnosticsDialogContent').innerHTML =
       html || '<p>没有诊断结果。</p>';
@@ -672,15 +683,7 @@ async function previewRemoval() {
   if (checkedGames.size > 50)
     return status('每批最多检查 50 款，请减少勾选数量', false);
   let dialog = document.querySelector('#removalDialog');
-  if (!dialog) {
-    dialog = document.createElement('dialog');
-    dialog.id = 'removalDialog';
-    dialog.style.cssText =
-      'width:min(960px,95vw);max-height:85vh;overflow:auto;background:#182431;color:#e9f0f5;border:1px solid #4b7591;border-radius:10px;padding:24px';
-    dialog.innerHTML =
-      '<h2>批量移除免费游戏 · 先检查</h2><p>移除的是账号免费许可证，不是卸载文件。只执行下表通过检查的游戏；已有游玩记录、保护游戏、收费/锁区/下架、从属内容均跳过。不会编辑动态收藏或调用卸载向导。</p><div id="removalRows"></div><p id="removalMessage"></p><button id="removalConfirm" onclick="confirmRemoval()" class="warn" disabled>确认移除通过检查的游戏</button><button class="secondary" onclick="document.querySelector(\'#removalDialog\').close()">关闭</button>';
-    document.body.appendChild(dialog);
-  }
+  if (!dialog) return status('移除对话框不可用', false);
   removalPlan = null;
   dialog.showModal();
   document.querySelector('#removalRows').textContent =
@@ -749,7 +752,6 @@ async function confirmRemoval() {
     document.querySelector('#removalMessage').textContent =
       (x.ok ? '本批已完成' : '已停止：' + x.error) +
       (lines.length ? '\n' + lines.join('\n') : '');
-    document.querySelector('#removalMessage').style.whiteSpace = 'pre-wrap';
     for (let v of x.results || [])
       if (v.status === 'removed') checkedGames.delete(v.appid);
     updateSelectionCount();
@@ -761,11 +763,6 @@ async function confirmRemoval() {
   } finally {
     setConnectionBusy(false);
   }
-}
-async function preview() {
-  let x = await api('/api/preview', {});
-  status(x.ok ? '预览完成' : '预览被阻止：' + x.error, x.ok);
-  renderPreview(x.preview);
 }
 function renderPreview(p) {
   let el = document.querySelector('#preview');
@@ -802,11 +799,11 @@ function renderPreview(p) {
     '<div><b>账号：</b>' +
     esc(p.account || '未知') +
     '　<b>清单匹配：</b>' +
-    p.found_total +
+    (p.found_total || 0) +
     ' / ' +
-    p.manifest_count +
+    (p.manifest_count || 0) +
     '　<b>本次处理：</b>' +
-    p.scope_count +
+    (p.scope_count || 0) +
     '　<b>未找到：</b>' +
     (p.missing || []).length +
     '</div>' +
@@ -817,14 +814,30 @@ function renderPreview(p) {
     actions +
     '</tbody></table><p class="subtle">动态收藏只读取，不在变更列表中。正式保存前会再次核对 Steam 当前状态并备份。</p>';
 }
-async function apply() {
-  if (!confirm('确认将待保存方案写入 Steam？保存前会自动备份。')) return;
+async function openApplyPreview() {
+  let x = await api('/api/preview', {});
+  status(x.ok ? '预览完成' : '预览被阻止：' + (x.error || ''), x.ok);
+  let p = x.preview || null;
+  renderPreview(p);
+  p = p || {};
+  let btn = document.querySelector('#confirmApplyBtn');
+  if (btn)
+    btn.disabled = !!(p.blocked && p.blocked.length) || !(p.actions && p.actions.length);
+  let dlg = document.querySelector('#applyDialog');
+  if (dlg && dlg.showModal) dlg.showModal();
+}
+async function confirmApply() {
+  let dlg = document.querySelector('#applyDialog');
+  if (dlg && dlg.open) dlg.close();
   let x = await api('/api/apply', { confirm: 'APPLY' });
   if (x.ok) {
     browsingActual = true;
     await loadState();
   }
   status(x.ok ? '已保存：' + x.backup : x.error, x.ok);
+}
+function apply() {
+  return openApplyPreview();
 }
 async function quitTool() {
   if (!confirm('关闭 Steam 收藏整理工具？')) return;
@@ -876,27 +889,23 @@ function openReviewWindow() {
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'reviewOverlay';
-    overlay.style.cssText =
-      'position:fixed;inset:0;z-index:9999;display:flex;padding:18px;background:rgba(8,14,21,.88)';
+    overlay.className = 'review-overlay';
     let box = document.createElement('div');
-    box.style.cssText =
-      'flex:1;display:flex;flex-direction:column;min-width:0;background:#101923;border:1px solid #344b5c;border-radius:10px;overflow:hidden';
+    box.className = 'review-modal';
     let bar = document.createElement('div');
-    bar.style.cssText =
-      'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;background:#1b2a38;border-bottom:1px solid #2c4050';
-    let title = document.createElement('span');
+    bar.className = 'review-bar';
+    let title = document.createElement('strong');
     title.textContent = '收藏方案审核';
-    title.style.fontWeight = '600';
     let close = document.createElement('button');
-    close.className = 'secondary';
+    close.className = 'btn-ghost';
     close.textContent = '关闭审核窗口';
     close.onclick = closeReviewPane;
     bar.appendChild(title);
     bar.appendChild(close);
     let frame = document.createElement('iframe');
     frame.id = 'reviewFrame';
+    frame.className = 'review-frame';
     frame.title = '收藏方案审核';
-    frame.style.cssText = 'flex:1;border:0;background:#101923';
     box.appendChild(bar);
     box.appendChild(frame);
     overlay.appendChild(box);
@@ -1245,7 +1254,6 @@ async function refreshHistory() {
     row.className = 'history-row';
     let b = document.createElement('button');
     b.className = 'secondary';
-    b.style.flex = '1';
     b.textContent =
       item.title + ' · ' + new Date(item.created_at).toLocaleString();
     b.onclick = async () => {

@@ -954,9 +954,16 @@ fn gui_html_keeps_interaction_hooks_and_cdp_port_fallback() {
         "data-theme='light'",
         "id=\"aiScope\"",
         "id=\"aiEnrich\"",
+        "id=\"applyDialog\"",
+        "id=\"removalDialog\"",
     ] {
         assert!(page.contains(hook), "page is missing {hook}");
     }
+    assert!(page.contains("src=\"/logo.png\""));
+    assert!(page.contains("rel=\"icon\""));
+    assert!(steam_collection_importer::shared::REVIEW_HTML.contains("review-ready"));
+    assert!(steam_collection_importer::shared::REVIEW_HTML.contains("src=\"/logo.png\""));
+    assert!(steam_collection_importer::shared::REVIEW_HTML.contains("rel=\"icon\""));
     assert_eq!(normalize_cdp_port(0), 8080);
     assert_eq!(normalize_cdp_port(9333), 9333);
 }
@@ -1010,6 +1017,60 @@ async fn gui_guard_method_whitelist() {
         .unwrap();
     let response = router.oneshot(evil).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn logo_and_favicon_routes_serve_embedded_assets() {
+    let dir = tempdir().unwrap();
+    let state = gui::prepare_state(
+        Manifest::default(),
+        "test-manifest".to_string(),
+        String::new(),
+        8080,
+        dir.path().to_path_buf(),
+    )
+    .unwrap();
+    let router = gui::build_router(state, false);
+
+    let png_req = Request::builder()
+        .method("GET")
+        .uri("/logo.png")
+        .header("host", "127.0.0.1:8080")
+        .body(Body::empty())
+        .unwrap();
+    let png_resp = router.clone().oneshot(png_req).await.unwrap();
+    assert_eq!(png_resp.status(), StatusCode::OK);
+    assert_eq!(
+        png_resp
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("image/png")
+    );
+    let png_bytes = axum::body::to_bytes(png_resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+    let ico_req = Request::builder()
+        .method("GET")
+        .uri("/favicon.ico")
+        .header("host", "127.0.0.1:8080")
+        .body(Body::empty())
+        .unwrap();
+    let ico_resp = router.oneshot(ico_req).await.unwrap();
+    assert_eq!(ico_resp.status(), StatusCode::OK);
+    assert_eq!(
+        ico_resp
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("image/x-icon")
+    );
+    let ico_bytes = axum::body::to_bytes(ico_resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert!(ico_bytes.starts_with(&[0x00, 0x00, 0x01, 0x00]));
 }
 
 // ---------------------------------------------------------------------------
