@@ -230,17 +230,19 @@ pub fn run() -> Result<(), String> {
     let shell = shell_router(app);
 
     let icon = load_window_icon();
-    #[allow(unused_mut)]
-    let mut window_builder = WindowBuilder::new()
+    let window_builder = WindowBuilder::new()
         .with_title("Steam 收藏整理")
         .with_inner_size(LogicalSize::new(1440.0, 900.0))
-        .with_min_inner_size(LogicalSize::new(980.0, 640.0))
-        .with_window_icon(icon.clone());
+        .with_min_inner_size(LogicalSize::new(980.0, 640.0));
     #[cfg(target_os = "windows")]
-    {
+    let window_builder = {
         use tao::platform::windows::WindowBuilderExtWindows;
-        window_builder = window_builder.with_taskbar_icon(icon);
-    }
+        window_builder
+            .with_window_icon(icon.clone())
+            .with_taskbar_icon(icon)
+    };
+    #[cfg(not(target_os = "windows"))]
+    let window_builder = window_builder.with_window_icon(icon);
     let window = window_builder
         .build(&event_loop)
         .map_err(|error| error.to_string())?;

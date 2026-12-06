@@ -15,12 +15,12 @@ path = "src/main.rs"
 
 [features]
 default = []
-desktop = ["dep:tao", "dep:wry", "dep:dirs"]
+desktop = ["dep:tao", "dep:wry"]
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
 chrono = { version = "0.4", features = ["clock"] }
-dirs = { version = "6", optional = true }
+dirs = "6"
 hex = "0.4"
 http = "1"
 http-body-util = "0.1"
