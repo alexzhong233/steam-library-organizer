@@ -76,7 +76,7 @@ jobs:
             ext: .exe
             smoke: false
           - os: macos-arm64
-            runner: macos-14
+            runner: macos-15
             ext: ""
             smoke: false
     steps:
