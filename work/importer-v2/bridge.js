@@ -91,11 +91,12 @@ async function steamImporter(a) {
   }
   if(a.op==='snapshot') {
     const map=new Map();
-    const push=c=>{for(const v of c?.allApps || [])if(Number.isSafeInteger(v.appid)&&v.appid>0){const playtime=Number(v.minutes_playtime_forever);map.set(v.appid,{appid:v.appid,name:v.display_name||String(v.appid),last_played:Number(v.rt_last_time_played)||0,...(Number.isFinite(playtime)&&playtime>=0?{playtime_minutes:playtime}:{})});}};
-    push(cs.allAppsCollection);
-    for(const id of ['type-games','type-software','type-music','type-videos','type-tools'])push(cs.appTypeCollectionMap?.get(id));
+    const typeNames={'type-games':'game','type-software':'software','type-music':'music','type-videos':'video','type-tools':'tool'};
+    const push=(c,forcedType)=>{for(const v of c?.allApps || [])if(Number.isSafeInteger(v.appid)&&v.appid>0){const playtime=Number(v.minutes_playtime_forever);const prev=map.get(v.appid);const rawType=typeof v.app_type==='string'?v.app_type.trim().toLowerCase():'';const appType=forcedType||rawType||prev?.app_type||'';map.set(v.appid,{appid:v.appid,name:v.display_name||String(v.appid),last_played:Number(v.rt_last_time_played)||0,...(Number.isFinite(playtime)&&playtime>=0?{playtime_minutes:playtime}:{}),...(appType?{app_type:appType}:{})});}};
+    push(cs.allAppsCollection,'');
+    for(const id of ['type-games','type-software','type-music','type-videos','type-tools'])push(cs.appTypeCollectionMap?.get(id),typeNames[id]);
     // Hidden owned apps can be absent from an active library view.
-    push(lookup('hidden'));
+    push(lookup('hidden'),'');
     if(!map.size)throw Error('Library not loaded. Open Steam Library and retry.');
     return {schema:1,apps:[...map.values()],collections:getAll().map(summarize)};
   }

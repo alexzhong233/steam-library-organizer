@@ -253,6 +253,14 @@
               />
               <datalist id="bulkTargets"></datalist>
             </div>
+            <select
+              id="bulkMode"
+              aria-label="归类模式"
+              title="添加：保留已有静态收藏；移动：替换普通静态收藏（保留收藏夹及 00| / 00 | 前缀收藏）"
+            >
+              <option value="add" selected>添加到收藏</option>
+              <option value="move">移动并替换</option>
+            </select>
             <button
               type="button"
               class="btn-secondary btn-sm"
