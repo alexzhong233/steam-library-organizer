@@ -88,6 +88,8 @@ pub struct App {
     pub last_played: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playtime_minutes: Option<i64>,
+    #[serde(deserialize_with = "null_as_default", skip_serializing_if = "String::is_empty")]
+    pub app_type: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

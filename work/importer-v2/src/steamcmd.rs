@@ -17,7 +17,8 @@ use tokio::sync::Semaphore;
 use crate::shared::write_json_atomic;
 
 const DEFAULT_TAGS_URL: &str = "https://store.steampowered.com/tagdata/populartags/english";
-const DEFAULT_STEAMCMD_BASE: &str = "http://127.0.0.1:8787";
+const DEFAULT_STEAMCMD_BASE: &str = "https://api.steamcmd.net";
+const MISSING_RETRY_TTL_HOURS: i64 = 24;
 const MAX_CONCURRENCY: usize = 6;
 const MAX_RETRIES: usize = 3;
 const MAX_STORE_TAGS: usize = 14;
@@ -348,6 +349,17 @@ fn missing_meta(appid: i64) -> SteamCmdMeta {
     }
 }
 
+fn is_stale_missing(meta: &SteamCmdMeta) -> bool {
+    if !meta.missing {
+        return false;
+    }
+    let Ok(checked) = chrono::DateTime::parse_from_rfc3339(&meta.checked_at) else {
+        return true;
+    };
+    Utc::now().signed_duration_since(checked.with_timezone(&Utc))
+        >= chrono::Duration::hours(MISSING_RETRY_TTL_HOURS)
+}
+
 /// Fetches metadata for the appids not already cached. At most six requests
 /// are in flight; the cache is written every 25 fetched items and at the end.
 pub async fn enrich_metadata(
@@ -372,11 +384,11 @@ pub async fn enrich_metadata(
             continue;
         }
         match metadata.get(&appid) {
-            Some(meta) => {
+            Some(meta) if !is_stale_missing(meta) => {
                 report.cached += 1;
                 report.metadata.insert(appid, meta.clone());
             }
-            None => missing.push(appid),
+            _ => missing.push(appid),
         }
     }
 
@@ -391,11 +403,9 @@ pub async fn enrich_metadata(
     let Some(http) = client() else {
         for appid in missing {
             let meta = missing_meta(appid);
-            metadata.insert(appid, meta.clone());
             report.metadata.insert(appid, meta);
             report.fetched += 1;
         }
-        let _ = write_json_atomic(&path, &metadata);
         return report;
     };
 
@@ -409,20 +419,22 @@ pub async fn enrich_metadata(
         tasks.spawn(async move {
             let _permit = semaphore.acquire_owned().await.map_err(|e| e.to_string())?;
             match fetch_json(&http, &url).await {
-                Ok(value) => Ok::<SteamCmdMeta, String>(parse_meta(appid, &value, &tag_map)),
-                Err(_) => Ok(missing_meta(appid)),
+                Ok(value) => Ok::<(SteamCmdMeta, bool), String>((parse_meta(appid, &value, &tag_map), true)),
+                Err(_) => Ok((missing_meta(appid), false)),
             }
         });
     }
 
     while let Some(result) = tasks.join_next().await {
-        let Ok(Ok(meta)) = result else {
+        let Ok(Ok((meta, persist))) = result else {
             continue;
         };
         report.fetched += 1;
-        metadata.insert(meta.appid, meta.clone());
+        if persist {
+            metadata.insert(meta.appid, meta.clone());
+        }
         report.metadata.insert(meta.appid, meta);
-        if report.fetched.is_multiple_of(SAVE_EVERY) {
+        if persist && report.fetched.is_multiple_of(SAVE_EVERY) {
             let _ = write_json_atomic(&path, &metadata);
         }
     }
