@@ -445,6 +445,9 @@ function renderGames() {
       info = appMap.get(g.appid) || {},
       rule = ruleIndex.get(g.appid) || g,
       tags = [];
+    let typeLabel = appTypeBadge(
+      info.app_type || (stateData.prices || {})[g.appid]?.app_type,
+    );
     if (rule.protect) tags.push('保护');
     if (rule.quality_indie) tags.push('精品');
     if (rule.low_value) tags.push('低价值');
@@ -466,6 +469,9 @@ function renderGames() {
       '</td><td>' +
       priceText((stateData.prices || {})[g.appid]) +
       '</td><td>' +
+      (typeLabel
+        ? '<span class="pill pill-type">' + esc(typeLabel) + '</span>'
+        : '') +
       tags.map((x) => '<span class="pill">' + x + '</span>').join('') +
       '</td>';
     let cb = document.createElement('input');
@@ -499,7 +505,36 @@ function pageBy(d) {
   pageNo = Math.max(0, pageNo + d);
   renderGames();
 }
-async function applyTargetTo(raw) {
+function isProtectedCollection(c) {
+  if (!c) return false;
+  if (c.id === 'favorite') return true;
+  let name = String(c.name || '').trim();
+  return (
+    name.startsWith('00|') ||
+    name.startsWith('00 |') ||
+    name.startsWith('00｜')
+  );
+}
+function appTypeBadge(raw) {
+  let t = String(raw || '')
+    .trim()
+    .toLowerCase();
+  if (!t || t === 'game') return '';
+  let labels = {
+    demo: 'Demo',
+    music: 'OST',
+    soundtrack: 'OST',
+    tool: 'Tool',
+    tools: 'Tool',
+    server: 'Server',
+    'dedicated server': 'Server',
+    software: 'Software',
+    video: 'Video',
+    dlc: 'DLC',
+  };
+  return labels[t] || t.toUpperCase();
+}
+async function applyTargetTo(raw, modeOverride) {
   let n = (raw || '').trim();
   if (!n || isDynamic(n)) {
     status('只能指定静态收藏；动态收藏是只读的', false);
@@ -510,12 +545,20 @@ async function applyTargetTo(raw) {
     status('请先勾选游戏', false);
     return;
   }
+  let mode = modeOverride || document.querySelector('#bulkMode')?.value || 'add';
   let before = JSON.parse(JSON.stringify(stateData.manifest)),
     m = stateData.manifest;
   if (m.collection_state) {
-    for (let c of m.collection_state.collections)
-      if (!c.dynamic && (!c.system || c.id === 'favorite'))
-        c.appids = (c.appids || []).filter((id) => !ids.has(id));
+    if (n === '未分类' || mode === 'move') {
+      for (let c of m.collection_state.collections)
+        if (
+          !c.dynamic &&
+          (!c.system || c.id === 'favorite') &&
+          !isProtectedCollection(c) &&
+          c.name !== n
+        )
+          c.appids = (c.appids || []).filter((id) => !ids.has(id));
+    }
     if (n !== '未分类') {
       let c = m.collection_state.collections.find(
         (c) => !c.dynamic && (!c.system || c.id === 'favorite') && c.name === n,
@@ -537,9 +580,16 @@ async function applyTargetTo(raw) {
   }
   for (let g of m.games)
     if (ids.has(g.appid)) {
-      g.target = n;
-      g.priority = 6;
-      g.dynamic_only_if_matched = false;
+      if (
+        n === '未分类' ||
+        mode === 'move' ||
+        !g.target ||
+        g.target === '未分类'
+      ) {
+        g.target = n;
+        g.priority = 6;
+        g.dynamic_only_if_matched = false;
+      }
     }
   let x = await saveManifest(false);
   if (!x.ok) {
@@ -550,14 +600,17 @@ async function applyTargetTo(raw) {
   browsingActual = false;
   checkedGames.clear();
   renderAll();
-  status(
-    '已把 ' +
-      ids.size +
-      ' 款的目标改为「' +
-      n +
-      '」，请预览确认；动态收藏保持不变',
-    true,
-  );
+  let msg =
+    n === '未分类'
+      ? '已将 ' + ids.size + ' 款移出普通静态收藏（受保护收藏保持不变）'
+      : mode === 'move'
+        ? '已将 ' +
+          ids.size +
+          ' 款移动到「' +
+          n +
+          '」（已保留收藏夹及 00| 前缀收藏）；请预览确认'
+        : '已将 ' + ids.size + ' 款添加到「' + n + '」（已有静态收藏保持不变）';
+  status(msg, true);
 }
 async function applySelectedTarget() {
   await applyTargetTo(document.querySelector('#bulkTarget').value);
