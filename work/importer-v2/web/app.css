@@ -940,6 +940,13 @@ body:has(#historyView:not(.hidden)) .nav-tab--history {
   background: var(--surface);
   font-size: 12.5px;
 }
+#bulkMode {
+  height: 30px;
+  width: auto;
+  min-width: 108px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
 #bulkBar .btn-sm {
   height: 30px;
 }
@@ -1071,6 +1078,11 @@ tr.dragging {
   background: var(--surface-2);
   color: var(--text-2);
   font-size: 11px;
+}
+.pill-type {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent);
+  font-weight: 550;
 }
 .price {
   color: var(--warning);
