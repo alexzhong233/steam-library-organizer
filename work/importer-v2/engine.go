@@ -174,7 +174,9 @@ func (e *Engine) Apply(m Manifest, pilot bool, confirm func(Preview) bool) (stri
 	}
 	if len(p.Actions) == 0 {
 		a := auditPreview(before, p, nil)
-		writeJSON(filepath.Join(e.Home, "last-audit.json"), a)
+		if err = writeJSON(filepath.Join(e.Home, "last-audit.json"), a); err != nil {
+			return "", err
+		}
 		if len(a.Problems) > 0 || len(a.OverlayProblems) > 0 {
 			return "", errors.New("没有可执行操作，但唯一归属审计未通过")
 		}
@@ -250,7 +252,9 @@ func (e *Engine) Apply(m Manifest, pilot bool, confirm func(Preview) bool) (stri
 	if err = writeJSON(filepath.Join(dir, "audit.json"), a); err != nil {
 		return dir, err
 	}
-	writeJSON(filepath.Join(e.Home, "last-audit.json"), a)
+	if err = writeJSON(filepath.Join(e.Home, "last-audit.json"), a); err != nil {
+		return dir, err
+	}
 	if len(a.Problems) > 0 || len(a.OverlayProblems) > 0 || !a.OutsideUnchanged {
 		b.Status = "audit_failed"
 		writeJSON(path, b)

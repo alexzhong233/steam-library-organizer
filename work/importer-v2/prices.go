@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -38,6 +39,8 @@ func loadPrices(path string) map[int]PriceInfo {
 	return m
 }
 
+var priceHTTPClient = &http.Client{Timeout: 12 * time.Second}
+
 func fetchPrice(ctx context.Context, id int) PriceInfo {
 	result := PriceInfo{AppID: id, CheckedAt: time.Now().Format(time.RFC3339)}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://store.steampowered.com/api/appdetails?appids="+strconv.Itoa(id)+"&cc=cn&l=schinese", nil)
@@ -45,14 +48,18 @@ func fetchPrice(ctx context.Context, id int) PriceInfo {
 		result.Error = err.Error()
 		return result
 	}
-	resp, err := (&http.Client{Timeout: 12 * time.Second}).Do(req)
+	resp, err := priceHTTPClient.Do(req)
 	if err != nil {
 		result.Error = err.Error()
 		return result
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil || resp.StatusCode/100 != 2 {
+	if err != nil {
+		result.Error = err.Error()
+		return result
+	}
+	if resp.StatusCode/100 != 2 {
 		result.Error = fmt.Sprintf("Steam 商店 HTTP %d", resp.StatusCode)
 		return result
 	}
@@ -135,13 +142,17 @@ func refreshPrices(ctx context.Context, ids []int, current map[int]PriceInfo, pa
 		case <-ctx.Done():
 			close(jobs)
 			wg.Wait()
-			_ = writeJSON(path, out)
+			if err := writeJSON(path, out); err != nil {
+				log.Printf("写入价格缓存失败 (%s): %v", path, err)
+			}
 			return out
 		}
 	}
 	close(jobs)
 	wg.Wait()
-	_ = writeJSON(path, out)
+	if err := writeJSON(path, out); err != nil {
+		log.Printf("写入价格缓存失败 (%s): %v", path, err)
+	}
 	return out
 }
 
